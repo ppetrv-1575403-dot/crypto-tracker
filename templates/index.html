@@ -1,0 +1,244 @@
+{% extends "base.html" %}
+
+{% block title %}CryptoTracker AI - Главная{% endblock %}
+
+{% block content %}
+<div class="row">
+    <!-- Main Content -->
+    <div class="col-lg-8">
+        <!-- Top Cryptocurrencies -->
+        <div class="card mb-4" id="market">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="mb-0">📊 Топ криптовалюты</h5>
+                <button class="btn btn-sm btn-outline-light" onclick="refreshData()">
+                    🔄 Обновить
+                </button>
+            </div>
+            <div class="card-body">
+                <div class="table-responsive">
+                    <table class="table table-hover" id="cryptoTable">
+                        <thead>
+                            <tr>
+                                <th>#</th>
+                                <th>Монета</th>
+                                <th>Цена</th>
+                                <th>24ч</th>
+                                <th>7д</th>
+                                <th>AI Прогноз</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody id="cryptoTableBody">
+                            <tr>
+                                <td colspan="7" class="text-center">
+                                    <div class="spinner-border text-primary" role="status">
+                                        <span class="visually-hidden">Загрузка...</span>
+                                    </div>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        
+        <!-- AI Predictions -->
+        <div class="card mb-4" id="predictions">
+            <div class="card-header">
+                <h5 class="mb-0">🤖 AI Прогнозы на 24 часа</h5>
+            </div>
+            <div class="card-body">
+                <div class="row" id="predictionsGrid">
+                    <!-- Filled by JavaScript -->
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Sidebar -->
+    <div class="col-lg-4">
+        <!-- Portfolio Summary (if user has portfolio) -->
+        <div class="card mb-4" id="portfolio">
+            <div class="card-header">
+                <h5 class="mb-0">💼 Ваш портфель</h5>
+            </div>
+            <div class="card-body" id="portfolioSummary">
+                <p class="text-muted text-center">
+                    Войдите, чтобы отслеживать портфель
+                </p>
+            </div>
+        </div>
+        
+        <!-- Advertisement -->
+        <div class="card mb-4">
+            <div class="card-body text-center">
+                <div class="ad-container">
+                    <p class="text-muted mb-0">Реклама</p>
+                    <ins class="adsbygoogle"
+                         style="display:block"
+                         data-ad-client="{{ google_ad_client }}"
+                         data-ad-slot="1234567890"
+                         data-ad-format="rectangle"></ins>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Quick Actions -->
+        <div class="card mb-4">
+            <div class="card-header">
+                <h5 class="mb-0">⚡ Быстрые действия</h5>
+            </div>
+            <div class="card-body">
+                <div class="d-grid gap-2">
+                    <a href="/api/v1/predictions/top/predictions" 
+                       class="btn btn-primary" target="_blank">
+                        API: Топ прогнозы
+                    </a>
+                    <a href="/api/v1/crypto/top" 
+                       class="btn btn-outline-primary" target="_blank">
+                        API: Топ монеты
+                    </a>
+                    <a href="/api/docs" 
+                       class="btn btn-outline-secondary" target="_blank">
+                        📚 API Документация
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+// Load data on page load
+document.addEventListener('DOMContentLoaded', function() {
+    loadTopCryptocurrencies();
+    loadTopPredictions();
+});
+
+async function loadTopCryptocurrencies() {
+    try {
+        const response = await fetch('/api/v1/crypto/top?limit=20');
+        const data = await response.json();
+        
+        const tbody = document.getElementById('cryptoTableBody');
+        tbody.innerHTML = '';
+        
+        data.items.forEach(coin => {
+            const priceChange24h = coin.price_change_percentage_24h || 0;
+            const priceChange7d = coin.price_change_percentage_7d || 0;
+            
+            const row = `
+                <tr>
+                    <td>${coin.market_cap_rank || '-'}</td>
+                    <td>
+                        <img src="${coin.image}" width="24" height="24" class="me-2">
+                        <a href="/coin/${coin.id}" class="text-decoration-none">
+                            <strong>${coin.name}</strong>
+                            <small class="text-muted">${coin.symbol.toUpperCase()}</small>
+                        </a>
+                    </td>
+                    <td>$${coin.current_price.toLocaleString()}</td>
+                    <td class="${priceChange24h >= 0 ? 'text-success' : 'text-danger'}">
+                        ${priceChange24h >= 0 ? '+' : ''}${priceChange24h.toFixed(2)}%
+                    </td>
+                    <td class="${priceChange7d >= 0 ? 'text-success' : 'text-danger'}">
+                        ${priceChange7d >= 0 ? '+' : ''}${priceChange7d.toFixed(2)}%
+                    </td>
+                    <td>
+                        <span class="badge bg-info">AI</span>
+                        <small class="prediction-loading">Загрузка...</small>
+                    </td>
+                    <td>
+                        <button class="btn btn-sm btn-outline-primary" 
+                                onclick="addToPortfolio('${coin.id}', '${coin.name}', ${coin.current_price})">
+                            + 
+                        </button>
+                    </td>
+                </tr>
+            `;
+            tbody.insertAdjacentHTML('beforeend', row);
+        });
+        
+        // Load predictions separately
+        loadPredictionsForTable();
+    } catch (error) {
+        console.error('Error loading cryptocurrencies:', error);
+    }
+}
+
+async function loadPredictionsForTable() {
+    try {
+        const response = await fetch('/api/v1/predictions/top/predictions');
+        const predictions = await response.json();
+        
+        const rows = document.querySelectorAll('#cryptoTableBody tr');
+        rows.forEach(row => {
+            const coinLink = row.querySelector('a[href^="/coin/"]');
+            if (coinLink) {
+                const coinId = coinLink.href.split('/').pop();
+                const prediction = predictions.find(p => p.coin_id === coinId);
+                
+                if (prediction) {
+                    const badge = row.querySelector('.prediction-loading');
+                    const emoji = prediction.prediction === 'bullish' ? '🟢' :
+                                 prediction.prediction === 'bearish' ? '🔴' : '🟡';
+                    badge.textContent = `${emoji} ${prediction.confidence}%`;
+                }
+            }
+        });
+    } catch (error) {
+        console.error('Error loading predictions:', error);
+    }
+}
+
+async function loadTopPredictions() {
+    try {
+        const response = await fetch('/api/v1/predictions/top/predictions');
+        const predictions = await response.json();
+        
+        const grid = document.getElementById('predictionsGrid');
+        grid.innerHTML = '';
+        
+        predictions.forEach(pred => {
+            const card = `
+                <div class="col-md-6 mb-3">
+                    <div class="card prediction-card">
+                        <div class="card-body text-center">
+                            <h6>${pred.coin_id}</h6>
+                            <span class="prediction-${pred.prediction} display-6">
+                                ${pred.prediction === 'bullish' ? '🟢' :
+                                  pred.prediction === 'bearish' ? '🔴' : '🟡'}
+                            </span>
+                            <p class="mb-0">
+                                <strong>${pred.prediction.toUpperCase()}</strong>
+                            </p>
+                            <small class="text-muted">
+                                Уверенность: ${pred.confidence}%
+                            </small>
+                        </div>
+                    </div>
+                </div>
+            `;
+            grid.insertAdjacentHTML('beforeend', card);
+        });
+    } catch (error) {
+        console.error('Error loading predictions:', error);
+    }
+}
+
+function addToPortfolio(coinId, coinName, currentPrice) {
+    // Will be implemented with user authentication
+    alert(`Добавление ${coinName} в портфель`);
+}
+
+function refreshData() {
+    loadTopCryptocurrencies();
+    loadTopPredictions();
+}
+
+// Auto-refresh every 60 seconds
+setInterval(refreshData, 60000);
+</script>
+{% endblock %}
